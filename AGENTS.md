@@ -62,8 +62,10 @@ Modules, one concern each (keep it that way):
 - `cli.py` — `doc_summary()`: pyright-safe argparse descriptions from module
   docstrings (`__doc__` is `str | None` at module level).
 
-Characters are markdown files in `characters/` (see
-`mira_the_harborkeeper.md` for the pattern: who/where/speech quirks/rules).
+Characters are markdown files in `characters/` — see
+`mira_the_harborkeeper.md` (terse, low-tech) and
+`zia_the_scrap_mechanic.md` (chatty, sci-fi) for the pattern:
+who/where/speech quirks/rules.
 
 ## Non-obvious facts — verified, do not re-derive
 
