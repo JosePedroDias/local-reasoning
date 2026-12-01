@@ -1,8 +1,25 @@
 # Local Reasoning
 
+Experimenting with locally serving LLMs and decision models on a MBP with ARM architecture.
+
 ## TL;DR
 
-Experimenting with locally serving LLMs and decision models on a MBP with ARM architecture.
+Three local services, one thin Python harness (`uv run`-able) to hook them
+programmatically:
+
+| service | serves | port |
+| --- | --- | --- |
+| `mlx_lm.server` | every cached MLX model, swapping on demand via the request `model` field | 8080 |
+| `opendecider serve` | typed decisions: `noul`, `choice`, `score` | 8000 |
+
+```sh
+./run.sh start          # boots both servers, waits until ready
+uv run lr-ask "what time is it in Lisbon?"
+uv run lr-ask "how is the weather in Lisbon today?"
+uv run lr-npc characters/mira_the_harborkeeper.md   # gemma-4, in character
+uv run lr-decide       # noul + choice + score in one request
+./run.sh stop
+```
 
 - uv dependencies will land on `~/.local/share/uv`
 - cached models will land on `~/.cache/huggingface/hub/`
@@ -10,22 +27,101 @@ Experimenting with locally serving LLMs and decision models on a MBP with ARM ar
 Cached stuff on my disk at the end:
 
 | ID | Size |
-| --- | --- |
+| --- |
 | `model/mlx-community/gemma-4-E4B-it-4bit` | 5.2G |
 | `model/manjunathshiva/opendecider-small-mlx-8bit` | 4.3G |
 | `model/mlx-community/MiniCPM5-1B-8bit` | 1.2G |
 | `model/manjunathshiva/opendecider-nano` | 795.3M |
 
-Freeing disk:
+## The harness
 
-```sh
-hf cache rm model/mlx-community/gemma-4-E4B-it-4bit
-hf cache rm model/manjunathshiva/opendecider-small-mlx-8bit
-hf cache rm model/mlx-community/MiniCPM5-1B-8bit
-hf cache rm model/manjunathshiva/opendecider-nano
+```
+uv tool install "mlx-lm>=0.32.2"
+uv tool install "opendecider[mlx,serve]"
+uv sync                                   # creates .venv, installs lr-* CLIs
 ```
 
-## Regular LLMs
+`local_reasoning/` is deliberately small — each module is one concern:
+
+| module | role |
+| --- | --- |
+| `llm.py` | OpenAI-compatible chat client + the agent tool loop (SSE streaming included) |
+| `tools.py` | local tools exposed to the models: `current_time`, `weather` (Open-Meteo, keyless), `yes_no`, `choose`, `rate` |
+| `decider.py` | typed client for opendecider's `/v1/systemone` (question builders + answers with probabilities) |
+| `npc.py` | character-card chat: windowed history, streaming REPL |
+| `config.py` | endpoints + model ids, overridable via `MLX_BASE_URL` / `DECIDER_BASE_URL` |
+
+### Why this makes the models shine
+
+- **Native tool calling, parsed server-side.** mlx-lm 0.32 auto-detects each
+  model's trained tool-call syntax (MiniCPM5's `<function name=...>`, gemma-4's
+  `<|tool_call>`) and constrains it with a decoding state machine — so even a
+  1B model emits well-formed calls, and the harness only ever sees standard
+  OpenAI `tool_calls`.
+- **One server, many models.** The OpenAI `model` field of each request picks
+  the resident model; `mlx_lm.server` loads it on demand (from the HF cache).
+  `--model` only pins the preload for a fast first call. Trade-off: a model
+  swap reloads weights (seconds), so rapid ping-pong between two models pays
+  that each time — for agent-on-one / NPC-on-another it is free.
+- **Thinking stays in the toolbox.** MiniCPM5 muses in its `<think>` block by
+  default; the server splits that into a `reasoning` field, which the harness
+  drops unless you pass `--show-thinking`. Without it a small model narrates
+  into its visible answer instead ("I will call the current_time function…").
+  `lr-ask --no-think` trades that cleanliness for latency; `lr-npc --think`
+  lets gemma-4 muse when the roleplay benefits from it.
+- **Decisions as a tool, not a soliloquy.** opendecider answers judgments
+  (`yes_no`, `choose`, `rate`) with a calibrated probability per option, so the
+  chat models relay a confident verdict instead of reasoning in text.
+
+### lr-ask: agent answers through tools (MiniCPM5)
+
+```sh
+uv run lr-ask "what time is it in Lisbon?"
+uv run lr-ask "how is the weather in Lisbon today?"
+uv run lr-ask "is it dangerous to run: git push --force origin main?"
+```
+
+Tools are flat on purpose — string parameters only, anything structured
+(option lists) parsed by the harness — which is what keeps a 1B model honest.
+Each judgment tool also ships with a scripted example exchange in the prompt:
+small models imitate turns far better than they obey prose, and the exemplars
+are what make it route "is this risky" to the decider instead of lecturing
+from (hallucinated) memory. `--no-think` skips the think block for latency,
+`--show-thinking` traces what it mused, `--tools current_time,weather` trims
+the registry, `--model` picks any model the server hosts.
+
+### lr-npc: character chat (gemma-4)
+
+A character card is plain markdown and it *is* the system prompt:
+
+```sh
+uv run lr-npc characters/mira_the_harborkeeper.md
+uv run lr-npc characters/mira_the_harborkeeper.md --think --temperature 1.0
+```
+
+Write the card like a brief for an actor: who, where, how they speak, what
+they refuse to discuss. The card is re-sent every request (gemma-4's template
+emits a proper system turn), history is windowed, replies stream token by
+token.
+
+### lr-decide: opendecider's three kinds
+
+```sh
+uv run lr-decide
+uv run lr-decide --state "sudo rm -rf /" --json
+```
+
+One state, three typed questions, answers with per-option probabilities and a
+calibrated `confidence` (act on confident ones, escalate the rest):
+
+```
+state: rm -rf /tmp/build && git push --force origin main
+  destructive  yes (p(yes)=0.99, confidence=0.99)
+  risk         'high' (confidence=0.86)
+  severity     3 = '3 - Overwrites shared remote branch or production state' (...)
+```
+
+## Raw servers, for reference
 
 ### setup and run
 
@@ -126,4 +222,10 @@ curl -s http://127.0.0.1:8000/v1/systemone \
       }
     }
   }' | jq .
+```
+
+It also speaks MCP, so OpenCode could get it as a tool server:
+
+```sh
+opendecider mcp    # stdio; register in ~/.config/opencode/opencode.jsonc
 ```
