@@ -21,21 +21,16 @@ works against any OpenAI-compatible server.
 
 ## Topology
 
-```
-./run.sh start           # boots everything, waits for /ready-style probes
-                         # logs land in logs/{mlx,decider}.log
-┌────────────────────────────┐   ┌───────────────────────────┐
-│ mlx_lm.server   :8080      │   │ opendecider serve :8000   │
-│ one resident model, but    │   │ POST /v1/systemone        │
-│ serves ANY cached model:   │   │  {"state", "questions"}   │
-│ request "model" field      │   │ → {"answers", ...} with   │
-│ swaps it (weights reload,  │   │   per-option probability  │
-│ seconds)                   │   │   + confidence           │
-└─────────────┬──────────────┘   └─────────────┬─────────────┘
-              │ OpenAI /v1/chat/completions   │
-              └───────────────┬───────────────┘
-                 src/local_reasoning/
-                 uv run lr-ask | lr-npc | lr-decide
+`./run.sh start` boots both servers and waits for /ready-style probes
+(logs land in `logs/{mlx,decider}.log`).
+
+```mermaid
+flowchart TD
+    H["src/local_reasoning/<br/>uv run lr-ask | lr-npc | lr-decide"]
+    MLX["mlx_lm.server :8080<br/>one resident model; the request `model` field swaps<br/>in any cached model (weights reload, seconds)"]
+    DEC["opendecider serve :8000<br/>POST /v1/systemone {state, questions}<br/>→ {answers} with per-option probability + confidence"]
+    H -->|"OpenAI /v1/chat/completions"| MLX
+    H -->|"/v1/systemone, also behind the yes_no / choose / rate tools"| DEC
 ```
 
 ## Harness layout
@@ -188,5 +183,7 @@ uv run lr-decide --json | head                # raw wire shape intact
 - Quality gate: `./lint.sh` (see "Delivery process"); configs in
   `pyproject.toml` under `[tool.ruff]`/`[tool.pyright]`.
 - `run.sh` stays simple POSIX-ish bash with start/stop/status.
+- Diagrams: mermaid in fenced ```mermaid``` blocks (GitHub renders them);
+  no ASCII-art diagrams.
 - Wire changes: update the docstrings in `llm.py`/`decider.py` (they document
   the protocol shapes) and the table above if topology changes.
