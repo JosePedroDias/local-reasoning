@@ -151,11 +151,25 @@ def run_tool_loop(
     honored as-is. `max_tokens` defaults to 2048 because the server's own
     default (512) starves a turn whose thinking shares the budget.
 
+    Repeat-guard: a tool call identical (name + arguments) to one already made
+    this turn is not executed again — the cached result is returned with an
+    instruction to answer, because small models on this knife-edge sometimes
+    re-issue the same call forever instead of continuing. The guard prevents
+    redundant executions; it cannot always recover a stuck turn — on this
+    stack the remedy is bouncing the MLX server (a prompt-cache numeric flip,
+    see AGENTS.md).
+
     Returns `(final_text, messages)` including every exchange of the turn.
     """
     history = list(messages)
     if chat_template_kwargs is _UNSET:
         chat_template_kwargs = {"enable_thinking": True}
+
+    # Repeat-guard: small models sit on a knife-edge after a tool result and
+    # can re-issue an identical call instead of answering. Re-feeding the same
+    # result alone does not stop them, so a repeat gets the cached result plus
+    # an explicit instruction to answer now.
+    executed: dict[tuple[str, str], str] = {}
 
     for _ in range(max_turns):
         message = client.chat(
@@ -181,15 +195,26 @@ def run_tool_loop(
         for call in calls:
             fn = call["function"]
             name = fn["name"]
+            repeat = False
             try:
                 args = fn.get("arguments")
                 if isinstance(args, str):
                     args = json.loads(args) if args.strip() else {}
-                result = execute(name, args)
+                key = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
+                if key in executed:
+                    repeat = True
+                    result = executed[key] + (
+                        "\n(You already called this tool with these exact arguments. "
+                        "Do not call it again. Use this result to answer the user now.)"
+                    )
+                else:
+                    result = execute(name, args)
+                    executed[key] = result
             except Exception as e:  # noqa: BLE001 - reported to the model
                 result = f"error: {e}"
             if trace:
-                trace(f"→ {name}({json.dumps(args, ensure_ascii=False)})")
+                marker = "↻" if repeat else "→"
+                trace(f"{marker} {name}({json.dumps(args, ensure_ascii=False)})")
                 preview = result if len(result) <= 160 else result[:157] + "..."
                 trace(f"← {preview}")
             history.append(

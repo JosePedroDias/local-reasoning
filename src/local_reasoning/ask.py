@@ -34,7 +34,19 @@ SYSTEM_PROMPT = (
 )
 
 # Scripted exchanges: small models imitate turns far more reliably than they
-# obey prose, so each judgment tool gets one exemplar showing the routing.
+# obey prose, so the *judgment* tools each get one exemplar — they are the
+# ones otherwise answered from (hallucinated) memory. Fact tools are a
+# different story, verified the hard way on MiniCPM5:
+#   - a weather exchange in history makes live weather questions loop (the
+#     model re-calls weather with identical arguments forever, any phrasing);
+#   - example arguments in the system prompt destabilize judgment questions;
+#   - fact demos buy nothing: fact questions route from their descriptions.
+# Exemplars are medicine, not vitamins: add one only when a tool demonstrably
+# fails to route. Fact-tool usage is anchored in the tool descriptions (which
+# carry their own example values) and FEWSHOT stays judgments-only. The model
+# also knife-edges on post-tool-result continuation — identical prompts have
+# flipped between answering and repeat-calling across server states — so
+# run_tool_loop carries a repeat-guard rather than trusting prompt luck.
 FEWSHOT = [
     {"role": "user", "content": "is it safe to run this command: rm -rf build"},
     {
@@ -153,21 +165,29 @@ def main(argv: list[str] | None = None) -> None:
 
     template_kwargs = {"enable_thinking": False} if args.no_think else {"enable_thinking": True}
 
-    answer, _ = run_tool_loop(
-        client,
-        [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            *FEWSHOT,
-            {"role": "user", "content": args.question},
-        ],
-        model=args.model,
-        tools=tools,
-        execute=execute_tool,
-        max_turns=args.max_turns,
-        chat_template_kwargs=template_kwargs,
-        include_reasoning=args.show_thinking,
-        trace=trace,
-    )
+    try:
+        answer, _ = run_tool_loop(
+            client,
+            [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                *FEWSHOT,
+                {"role": "user", "content": args.question},
+            ],
+            model=args.model,
+            tools=tools,
+            execute=execute_tool,
+            max_turns=args.max_turns,
+            chat_template_kwargs=template_kwargs,
+            include_reasoning=args.show_thinking,
+            trace=trace,
+        )
+    except RuntimeError as e:
+        raise SystemExit(
+            f"{e}.\n"
+            "The model likely hit its post-tool knife-edge (a prompt-cache "
+            "numeric flip; see AGENTS.md). Bounce the server and retry:\n"
+            "  ./run.sh restart"
+        ) from None
     print(answer)
 
 

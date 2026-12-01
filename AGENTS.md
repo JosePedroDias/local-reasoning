@@ -128,6 +128,20 @@ These cost digging through uv-tool sources; trust them unless upgrading:
   example exchange per judgment tool (`FEWSHOT` in `ask.py`). Small models
   imitate turns, not prose. If a tool stops being called, add/repair its
   exemplar first.
+- **Exemplars are medicine, not vitamins.** Message-form exemplars exist only
+  for the judgment tools (routing fails from descriptions alone). Verified
+  regressions when adding fact-tool demos: a weather exchange in history
+  makes live weather questions loop; example arguments in the system prompt
+  destabilize judgment questions. Fact usage lives in the tool descriptions.
+- **Post-tool knife-edge (prompt-cache numerics).** With a warm prompt cache,
+  identical prompts can flip between answering and repeat-calling forever:
+  KV-cache reuse changes prefill floating-point paths, and greedy decoding at
+  1B has near-tie logits (verified 2026-12-01: same prompt, one call on a
+  cold server, hard loop warm, clean again after `./run.sh restart`).
+  `run_tool_loop` carries a repeat-guard (cached result + answer-now nudge,
+  prevents redundant executions), and `lr-ask` exits with the remedy on a
+  stuck turn. If the agent loop degrades into repeat-calls: restart the MLX
+  server, don't touch the prompts.
 - **Judgment-tool routing is fuzzy on purpose.** "is it risky…" sometimes lands
   on `rate` (levels) instead of `yes_no` — both go to opendecider and both
   answer with calibrated probabilities, so the drift is acceptable.

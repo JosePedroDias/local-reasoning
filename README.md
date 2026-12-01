@@ -2,6 +2,10 @@
 
 Experimenting with locally serving LLMs and decision models on a MBP with ARM architecture.
 
+- The **ask demo** instruments a small model (MiniCPM5) that is able to do tool calling for time and weather retrieval.
+- The **NPC demo** sets up a chat with a fictional character, which uses gemma 4 (for richer dialogue).
+- The **decide demo** exercises the 3 types of decisions a decision model supports. Uses opendecider small, which is optimized for english.
+
 ## TL;DR
 
 Three local services, one thin Python harness (`uv run`-able) to hook them
@@ -27,7 +31,7 @@ uv run lr-decide       # noul + choice + score in one request
 Cached stuff on my disk at the end:
 
 | ID | Size |
-| --- |
+| --- | --- |
 | `model/mlx-community/gemma-4-E4B-it-4bit` | 5.2G |
 | `model/manjunathshiva/opendecider-small-mlx-8bit` | 4.3G |
 | `model/mlx-community/MiniCPM5-1B-8bit` | 1.2G |
@@ -49,6 +53,9 @@ uv sync                                   # creates .venv, installs lr-* CLIs
 | `tools.py` | local tools exposed to the models: `current_time`, `weather` (Open-Meteo, keyless), `yes_no`, `choose`, `rate` |
 | `decider.py` | typed client for opendecider's `/v1/systemone` (question builders + answers with probabilities) |
 | `npc.py` | character-card chat: windowed history, streaming REPL |
+| `ask.py` | the `lr-ask` agent CLI: system prompt, FEWSHOT exemplars, tool-loop wiring |
+| `decide.py` | the `lr-decide` demo CLI over the decider client |
+| `cli.py` | `doc_summary()`: pyright-safe argparse descriptions from docstrings |
 | `config.py` | endpoints + model ids, overridable via `MLX_BASE_URL` / `DECIDER_BASE_URL` |
 
 ### Why this makes the models shine

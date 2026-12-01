@@ -75,6 +75,7 @@ status() {
 case "${1:-start}" in
   start) start ;;
   stop) stop ;;
+  restart) stop; start ;;
   status) status ;;
-  *) echo "usage: run.sh [start|stop|status]" >&2; exit 2 ;;
+  *) echo "usage: run.sh [start|stop|restart|status]" >&2; exit 2 ;;
 esac
