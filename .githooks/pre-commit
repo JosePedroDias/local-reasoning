@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Installed by ./lint.sh --install-hook — the delivery gate before a commit.
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+"$root/lint.sh"

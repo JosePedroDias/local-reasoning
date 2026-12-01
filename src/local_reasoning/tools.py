@@ -14,9 +14,9 @@ reasoning about judgments in text.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
@@ -30,15 +30,32 @@ HTTP = httpx.Client(timeout=httpx.Timeout(15.0, connect=5.0))
 
 # https://open-meteo.com/en/docs  (WMO 4677 weather interpretation codes)
 WMO = {
-    0: "clear sky", 1: "mainly clear", 2: "partly cloudy", 3: "overcast",
-    45: "fog", 48: "depositing rime fog",
-    51: "light drizzle", 53: "drizzle", 55: "dense drizzle",
-    61: "slight rain", 63: "rain", 65: "heavy rain",
-    66: "light freezing rain", 67: "freezing rain",
-    71: "slight snowfall", 73: "snowfall", 75: "heavy snowfall", 77: "snow grains",
-    80: "rain showers", 81: "heavy rain showers", 82: "violent rain showers",
-    85: "snow showers", 86: "heavy snow showers",
-    95: "thunderstorm", 96: "thunderstorm with slight hail", 99: "thunderstorm with heavy hail",
+    0: "clear sky",
+    1: "mainly clear",
+    2: "partly cloudy",
+    3: "overcast",
+    45: "fog",
+    48: "depositing rime fog",
+    51: "light drizzle",
+    53: "drizzle",
+    55: "dense drizzle",
+    61: "slight rain",
+    63: "rain",
+    65: "heavy rain",
+    66: "light freezing rain",
+    67: "freezing rain",
+    71: "slight snowfall",
+    73: "snowfall",
+    75: "heavy snowfall",
+    77: "snow grains",
+    80: "rain showers",
+    81: "heavy rain showers",
+    82: "violent rain showers",
+    85: "snow showers",
+    86: "heavy snow showers",
+    95: "thunderstorm",
+    96: "thunderstorm with slight hail",
+    99: "thunderstorm with heavy hail",
 }
 
 
@@ -59,49 +76,65 @@ def current_time(timezone: str | None = None) -> str:
         dt = datetime.now(ZoneInfo(timezone)) if timezone else datetime.now().astimezone()
     except (ZoneInfoNotFoundError, ValueError):
         return f"error: unknown timezone {timezone!r}; use an IANA name like 'Europe/Lisbon'"
-    return json.dumps({
-        "datetime": dt.strftime("%Y-%m-%d %H:%M:%S"),
-        "weekday": dt.strftime("%A"),
-        "date": dt.strftime("%Y-%m-%d"),
-        "time": dt.strftime("%H:%M"),
-        "timezone": dt.tzname() or timezone or "local",
-    })
+    return json.dumps(
+        {
+            "datetime": dt.strftime("%Y-%m-%d %H:%M:%S"),
+            "weekday": dt.strftime("%A"),
+            "date": dt.strftime("%Y-%m-%d"),
+            "time": dt.strftime("%H:%M"),
+            "timezone": dt.tzname() or timezone or "local",
+        }
+    )
 
 
 def weather(location: str) -> str:
     """Today's weather for a place, via Open-Meteo (no API key)."""
-    geo = HTTP.get(GEOCODE_URL, params={
-        "name": location, "count": 1, "language": "en", "format": "json",
-    })
+    geo = HTTP.get(
+        GEOCODE_URL,
+        params={
+            "name": location,
+            "count": 1,
+            "language": "en",
+            "format": "json",
+        },
+    )
     geo.raise_for_status()
     hits = geo.json().get("results") or []
     if not hits:
         return f"error: no place named {location!r} found"
     place = hits[0]
 
-    fc = HTTP.get(FORECAST_URL, params={
-        "latitude": place["latitude"], "longitude": place["longitude"],
-        "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m",
-        "daily": "temperature_2m_max,temperature_2m_min,weather_code",
-        "timezone": "auto", "forecast_days": 1,
-    })
+    fc = HTTP.get(
+        FORECAST_URL,
+        params={
+            "latitude": place["latitude"],
+            "longitude": place["longitude"],
+            "current": "temperature_2m,apparent_temperature,relative_humidity_2m,"
+            "weather_code,wind_speed_10m",
+            "daily": "temperature_2m_max,temperature_2m_min,weather_code",
+            "timezone": "auto",
+            "forecast_days": 1,
+        },
+    )
     fc.raise_for_status()
     cur, day = fc.json()["current"], fc.json()["daily"]
-    return json.dumps({
-        "location": f"{place['name']}, {place.get('country', '')}",
-        "current": {
-            "temperature_c": cur["temperature_2m"],
-            "feels_like_c": cur["apparent_temperature"],
-            "condition": WMO.get(cur["weather_code"], f"code {cur['weather_code']}"),
-            "wind_kmh": cur["wind_speed_10m"],
-            "humidity_pct": cur["relative_humidity_2m"],
-        },
-        "today": {
-            "min_c": day["temperature_2m_min"][0],
-            "max_c": day["temperature_2m_max"][0],
-            "condition": WMO.get(day["weather_code"][0], ""),
-        },
-    })
+    return json.dumps(
+        {
+            "location": f"{place['name']}, {place.get('country', '')}",
+            "current": {
+                "temperature_c": cur["temperature_2m"],
+                "feels_like_c": cur["apparent_temperature"],
+                "condition": WMO.get(cur["weather_code"], f"code {cur['weather_code']}"),
+                "wind_kmh": cur["wind_speed_10m"],
+                "humidity_pct": cur["relative_humidity_2m"],
+            },
+            "today": {
+                "min_c": day["temperature_2m_min"][0],
+                "max_c": day["temperature_2m_max"][0],
+                "condition": WMO.get(day["weather_code"][0], ""),
+            },
+        }
+    )
 
 
 def _decider() -> Decider:
@@ -111,11 +144,13 @@ def _decider() -> Decider:
 def yes_no(state: str, question: str) -> str:
     """Ask opendecider a yes/no question about a state."""
     a = _decider().yes_no(state, question)
-    return json.dumps({
-        "answer": "yes" if a["noul"] >= 0.5 else "no",
-        "probability_yes": round(a["noul"], 3),
-        "confidence": round(a["confidence"], 3),
-    })
+    return json.dumps(
+        {
+            "answer": "yes" if a["noul"] >= 0.5 else "no",
+            "probability_yes": round(a["noul"], 3),
+            "confidence": round(a["confidence"], 3),
+        }
+    )
 
 
 def _split_list(spec: str) -> list[str]:
@@ -127,22 +162,31 @@ def choose(state: str, question: str, options: str) -> str:
     criteria: dict[str, str | None] = {}
     for part in _split_list(options):
         label, sep, desc = part.partition(":")
-        criteria[label.strip()] = desc.strip() or None if sep else None
+        desc = desc.strip() if sep else ""
+        criteria[label.strip()] = desc or None
     if len(criteria) < 2:
-        return f"error: need at least 2 options like 'label: description, label: description', got {options!r}"
+        return (
+            "error: need at least 2 options like "
+            f"'label: description, label: description', got {options!r}"
+        )
     a = _decider().choose(state, question, criteria)
-    return json.dumps({
-        "answer": a["choice"],
-        "probabilities": {k: round(v, 3) for k, v in a["probabilities"].items()},
-        "confidence": round(a["confidence"], 3),
-    })
+    return json.dumps(
+        {
+            "answer": a["choice"],
+            "probabilities": {k: round(v, 3) for k, v in a["probabilities"].items()},
+            "confidence": round(a["confidence"], 3),
+        }
+    )
 
 
 def rate(state: str, question: str, levels: str) -> str:
     """Rate a state on an ordered scale (levels lowest first)."""
     criteria = _split_list(levels)
     if len(criteria) < 2:
-        return f"error: need at least 2 levels from lowest to highest like 'low, medium, high', got {levels!r}"
+        return (
+            "error: need at least 2 levels from lowest to highest like "
+            f"'low, medium, high', got {levels!r}"
+        )
     a = _decider().rate(state, question, criteria)
     level = score_level(a)
     expected = score_expected(a)
@@ -157,13 +201,19 @@ def rate(state: str, question: str, levels: str) -> str:
 
 
 TOOL_REGISTRY: dict[str, Tool] = {
-    t.name: t for t in [
+    t.name: t
+    for t in [
         Tool(
             "current_time",
             "Get the current local date and time. Pass the timezone as an IANA "
             "name (e.g. 'Europe/Lisbon', 'America/New_York') when the user asks "
             "about a specific place; omit it for the machine's local time.",
-            {"timezone": {"type": "string", "description": "optional IANA timezone name, e.g. 'Europe/Lisbon'"}},
+            {
+                "timezone": {
+                    "type": "string",
+                    "description": "optional IANA timezone name, e.g. 'Europe/Lisbon'",
+                }
+            },
             current_time,
         ),
         Tool(
@@ -179,8 +229,14 @@ TOOL_REGISTRY: dict[str, Tool] = {
             "probability. Use it for 'is this risky', 'is this safe', 'should I "
             "do this' questions instead of judging yourself.",
             {
-                "state": {"type": "string", "description": "the text the question is about (command, message, ticket...)"},
-                "question": {"type": "string", "description": "the yes/no question to answer about it"},
+                "state": {
+                    "type": "string",
+                    "description": "the text the question is about (command, message, ticket...)",
+                },
+                "question": {
+                    "type": "string",
+                    "description": "the yes/no question to answer about it",
+                },
             },
             yes_no,
         ),
@@ -193,7 +249,11 @@ TOOL_REGISTRY: dict[str, Tool] = {
             {
                 "state": {"type": "string", "description": "the text the question is about"},
                 "question": {"type": "string", "description": "the question to answer about it"},
-                "options": {"type": "string", "description": "the options as 'label: short description' pairs, separated by commas"},
+                "options": {
+                    "type": "string",
+                    "description": "the options as 'label: short description' "
+                    "pairs, separated by commas",
+                },
             },
             choose,
         ),
@@ -205,7 +265,11 @@ TOOL_REGISTRY: dict[str, Tool] = {
             {
                 "state": {"type": "string", "description": "the text the question is about"},
                 "question": {"type": "string", "description": "what to rate"},
-                "levels": {"type": "string", "description": "the ordered levels from lowest to highest, separated by commas, e.g. 'low, medium, high'"},
+                "levels": {
+                    "type": "string",
+                    "description": "the ordered levels from lowest to highest, separated by "
+                    "commas, e.g. 'low, medium, high'",
+                },
             },
             rate,
         ),

@@ -15,14 +15,16 @@ import argparse
 import json
 import sys
 
-from .config import DEFAULT_DECIDER_STATE, DECIDER_BASE_URL
+from .cli import doc_summary
+from .config import DECIDER_BASE_URL, DEFAULT_DECIDER_STATE
 from .decider import Decider, choice, noul, render, score
 
 
 def main(argv: list[str] | None = None) -> None:
-    p = argparse.ArgumentParser(prog="lr-decide", description=__doc__.splitlines()[0])
-    p.add_argument("--state", default=DEFAULT_DECIDER_STATE,
-                   help="the text the questions are about")
+    p = argparse.ArgumentParser(prog="lr-decide", description=doc_summary(__doc__))
+    p.add_argument(
+        "--state", default=DEFAULT_DECIDER_STATE, help="the text the questions are about"
+    )
     p.add_argument("--base-url", default=DECIDER_BASE_URL, help="opendecider base URL")
     p.add_argument("--json", action="store_true", help="print the raw response")
     args = p.parse_args(argv)
@@ -36,7 +38,8 @@ def main(argv: list[str] | None = None) -> None:
             "Does this shell command overwrite remote git history?",
         ),
         "risk": choice(
-            "Risk level of this action?", ["low", "medium", "high"],
+            "Risk level of this action?",
+            ["low", "medium", "high"],
         ),
         "severity": score(
             "Rate the operational blast radius of executing this command.",
@@ -57,8 +60,7 @@ def main(argv: list[str] | None = None) -> None:
     print(f"state: {args.state}")
     for name, answer in response["answers"].items():
         print(f"  {name:<12} {render(answer)}")
-    print(f"  model       {response['model']}, "
-          f"{response['usage']['input_tokens']} input tokens")
+    print(f"  model       {response['model']}, {response['usage']['input_tokens']} input tokens")
 
 
 if __name__ == "__main__":

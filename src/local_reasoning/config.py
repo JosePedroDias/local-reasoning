@@ -18,5 +18,5 @@ MODELS = {
 }
 
 DEFAULT_AGENT_MODEL = MODELS["minicpm5"]  # small, fast, trained for tool calls
-DEFAULT_NPC_MODEL = MODELS["gemma4"]      # bigger, better persona holding
+DEFAULT_NPC_MODEL = MODELS["gemma4"]  # bigger, better persona holding
 DEFAULT_DECIDER_STATE = "rm -rf /tmp/build && git push --force origin main"

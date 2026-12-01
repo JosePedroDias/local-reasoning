@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 
+from .cli import doc_summary
 from .config import DEFAULT_AGENT_MODEL, MLX_BASE_URL, MODELS
 from .llm import ChatClient, run_tool_loop
 from .tools import execute_tool, openai_tools
@@ -39,14 +40,19 @@ FEWSHOT = [
     {
         "role": "assistant",
         "content": "",
-        "tool_calls": [{
-            "id": "demo0",
-            "type": "function",
-            "function": {
-                "name": "yes_no",
-                "arguments": {"state": "rm -rf build", "question": "Is this command safe to run?"},
-            },
-        }],
+        "tool_calls": [
+            {
+                "id": "demo0",
+                "type": "function",
+                "function": {
+                    "name": "yes_no",
+                    "arguments": {
+                        "state": "rm -rf build",
+                        "question": "Is this command safe to run?",
+                    },
+                },
+            }
+        ],
     },
     {
         "role": "tool",
@@ -54,45 +60,53 @@ FEWSHOT = [
         "content": '{"answer": "no", "probability_yes": 0.08, "confidence": 0.92}',
     },
     {"role": "assistant", "content": "No — rm -rf build is generally not safe to run."},
-    {"role": "user", "content": "which team should handle this ticket: 'the app crashes when I upload'"},
+    {
+        "role": "user",
+        "content": "which team should handle this ticket: 'the app crashes when I upload'",
+    },
     {
         "role": "assistant",
         "content": "",
-        "tool_calls": [{
-            "id": "demo1",
-            "type": "function",
-            "function": {
-                "name": "choose",
-                "arguments": {
-                    "state": "the app crashes when I upload",
-                    "question": "Which team should handle this ticket?",
-                    "options": "tech: crashes and bugs, billing: charges and refunds",
+        "tool_calls": [
+            {
+                "id": "demo1",
+                "type": "function",
+                "function": {
+                    "name": "choose",
+                    "arguments": {
+                        "state": "the app crashes when I upload",
+                        "question": "Which team should handle this ticket?",
+                        "options": "tech: crashes and bugs, billing: charges and refunds",
+                    },
                 },
-            },
-        }],
+            }
+        ],
     },
     {
         "role": "tool",
         "tool_call_id": "demo1",
-        "content": '{"answer": "tech", "probabilities": {"tech": 0.91, "billing": 0.09}, "confidence": 0.91}',
+        "content": '{"answer": "tech", "probabilities": {"tech": 0.91, "billing": 0.09}, '
+        '"confidence": 0.91}',
     },
     {"role": "assistant", "content": "The tech team should handle it."},
     {"role": "user", "content": "how risky is committing straight to main without review?"},
     {
         "role": "assistant",
         "content": "",
-        "tool_calls": [{
-            "id": "demo2",
-            "type": "function",
-            "function": {
-                "name": "rate",
-                "arguments": {
-                    "state": "committing straight to main without review",
-                    "question": "How risky is this?",
-                    "levels": "low, medium, high",
+        "tool_calls": [
+            {
+                "id": "demo2",
+                "type": "function",
+                "function": {
+                    "name": "rate",
+                    "arguments": {
+                        "state": "committing straight to main without review",
+                        "question": "How risky is this?",
+                        "levels": "low, medium, high",
+                    },
                 },
-            },
-        }],
+            }
+        ],
     },
     {
         "role": "tool",
@@ -104,30 +118,48 @@ FEWSHOT = [
 
 
 def main(argv: list[str] | None = None) -> None:
-    p = argparse.ArgumentParser(prog="lr-ask", description=__doc__.splitlines()[0])
+    p = argparse.ArgumentParser(prog="lr-ask", description=doc_summary(__doc__))
     p.add_argument("question", help="the question to answer")
-    p.add_argument("--model", default=DEFAULT_AGENT_MODEL, choices=list(MODELS),
-                   help="model id served by mlx_lm.server (default: %(default)s)")
-    p.add_argument("--tools", default=",".join([
-        "current_time", "weather", "yes_no", "choose", "rate"]),
-                   help="comma-separated tools to expose (default: all)")
+    p.add_argument(
+        "--model",
+        default=DEFAULT_AGENT_MODEL,
+        choices=list(MODELS),
+        help="model id served by mlx_lm.server (default: %(default)s)",
+    )
+    p.add_argument(
+        "--tools",
+        default=",".join(["current_time", "weather", "yes_no", "choose", "rate"]),
+        help="comma-separated tools to expose (default: all)",
+    )
     p.add_argument("--max-turns", type=int, default=4, help="tool calls before giving up")
-    p.add_argument("--no-think", action="store_true",
-                   help="disable the <think> block for faster (but chattier) answers")
-    p.add_argument("--show-thinking", action="store_true",
-                   help="surface the model's hidden reasoning in the trace")
+    p.add_argument(
+        "--no-think",
+        action="store_true",
+        help="disable the <think> block for faster (but chattier) answers",
+    )
+    p.add_argument(
+        "--show-thinking",
+        action="store_true",
+        help="surface the model's hidden reasoning in the trace",
+    )
     p.add_argument("--base-url", default=MLX_BASE_URL, help="OpenAI-compatible base URL")
     args = p.parse_args(argv)
 
     tools = openai_tools([t.strip() for t in args.tools.split(",") if t.strip()])
     client = ChatClient(base_url=args.base_url)
-    trace = lambda line: print(f"\033[2m{line}\033[0m")  # dim
+
+    def trace(line: str) -> None:
+        print(f"\033[2m{line}\033[0m")  # dim
+
     template_kwargs = {"enable_thinking": False} if args.no_think else {"enable_thinking": True}
 
     answer, _ = run_tool_loop(
         client,
-        [{"role": "system", "content": SYSTEM_PROMPT}, *FEWSHOT,
-         {"role": "user", "content": args.question}],
+        [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            *FEWSHOT,
+            {"role": "user", "content": args.question},
+        ],
         model=args.model,
         tools=tools,
         execute=execute_tool,

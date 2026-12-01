@@ -135,8 +135,7 @@ def render(answer: dict) -> str:
     label = answer["legend"][str(level)]
     expected = score_expected(answer)
     return (
-        f"{level} = {label!r}"
-        f" (expected={expected:.2f}, confidence={answer['confidence']:.2f})"
-        if expected is not None else
-        f"{level} = {label!r} (confidence={answer['confidence']:.2f})"
+        f"{level} = {label!r} (expected={expected:.2f}, confidence={answer['confidence']:.2f})"
+        if expected is not None
+        else f"{level} = {label!r} (confidence={answer['confidence']:.2f})"
     )

@@ -121,6 +121,18 @@ state: rm -rf /tmp/build && git push --force origin main
   severity     3 = '3 - Overwrites shared remote branch or production state' (...)
 ```
 
+## Delivery gate
+
+```sh
+./lint.sh                 # ruff check + ruff format --check + pyright
+./lint.sh --install-hook  # arm it as this repo's pre-commit hook
+```
+
+The gate is part of the delivery process: the hook lives in the tracked
+`.githooks/` (wired via repo-local `core.hooksPath`, so a fresh clone re-arms
+it with the same command), and `--no-verify` overrides in a pinch. Lint and
+type configs sit in `pyproject.toml` (`[tool.ruff]`, `[tool.pyright]`).
+
 ## Raw servers, for reference
 
 ### setup and run

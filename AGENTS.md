@@ -64,6 +64,8 @@ Modules, one concern each (keep it that way):
   returned them unprinted: greetings worked, every later turn went silent).
 - `config.py` — endpoints + ids; override with env `MLX_BASE_URL`,
   `DECIDER_BASE_URL`.
+- `cli.py` — `doc_summary()`: pyright-safe argparse descriptions from module
+  docstrings (`__doc__` is `str | None` at module level).
 
 Characters are markdown files in `characters/` (see
 `mira_the_harborkeeper.md` for the pattern: who/where/speech quirks/rules).
@@ -133,6 +135,28 @@ These cost digging through uv-tool sources; trust them unless upgrading:
   on `rate` (levels) instead of `yes_no` — both go to opendecider and both
   answer with calibrated probabilities, so the drift is acceptable.
 
+## Delivery process
+
+Every change is delivered through this gate, no exceptions:
+
+1. **`./lint.sh` exits green** — ruff check, ruff format --check, pyright
+   (configs in `pyproject.toml` under `[tool.ruff]`/`[tool.pyright]`).
+   It is armed as the pre-commit hook: `./lint.sh --install-hook` set this
+   repo's `core.hooksPath` to the tracked `.githooks/`, so a commit that
+   skips it must be a deliberate `--no-verify`. Fresh clones re-run the same
+   command once.
+2. **Behavior touched → live smoke checks** (see "Validation status"): any
+   change to prompts, tool schemas, wire handling, or REPL flow re-runs the
+   relevant commands before delivery.
+3. **Docs synced**: README (user-facing) and this file (topology, wire
+   shapes, validation status).
+
+Caveat carried from (1): tool descriptions and `FEWSHOT` are *prompts* the
+1B model depends on; ruff format may reflow code but never changes string
+contents — when touching `tools.py`/`ask.py`, diff the rendered
+`openai_tools()`/`FEWSHOT` JSON before and after to prove the prompts are
+untouched.
+
 ## Validation status
 
 After any change, the cheap smoke checks:
@@ -161,6 +185,8 @@ uv run lr-decide --json | head                # raw wire shape intact
 
 - Python ≥3.11; deps: `httpx` only. stdlib-first (zoneinfo, json, argparse).
   No YAML, no SDK frameworks — this is a harness, not a platform.
+- Quality gate: `./lint.sh` (see "Delivery process"); configs in
+  `pyproject.toml` under `[tool.ruff]`/`[tool.pyright]`.
 - `run.sh` stays simple POSIX-ish bash with start/stop/status.
 - Wire changes: update the docstrings in `llm.py`/`decider.py` (they document
   the protocol shapes) and the table above if topology changes.

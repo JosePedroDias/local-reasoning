@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Callable, Generator
+from collections.abc import Callable, Generator
+from typing import Any
 
 import httpx
 
@@ -102,7 +103,7 @@ class ChatClient:
             for line in r.iter_lines():
                 if not line.startswith("data: "):
                     continue
-                data = line[len("data: "):]
+                data = line[len("data: ") :]
                 if data.strip() == "[DONE]":
                     return
                 delta = json.loads(data)["choices"][0].get("delta", {})
@@ -112,7 +113,8 @@ class ChatClient:
 
 def _echo_message(message: dict) -> dict:
     """Keep only the keys the templates understand when replaying history."""
-    out: dict[str, Any] = {"role": message.get("role", "assistant"), "content": message.get("content") or ""}
+    content = message.get("content") or ""
+    out: dict[str, Any] = {"role": message.get("role", "assistant"), "content": content}
     if message.get("tool_calls"):
         out["tool_calls"] = message["tool_calls"]
     return out
@@ -157,14 +159,20 @@ def run_tool_loop(
 
     for _ in range(max_turns):
         message = client.chat(
-            history, model=model, tools=tools, temperature=temperature,
+            history,
+            model=model,
+            tools=tools,
+            temperature=temperature,
             chat_template_kwargs=chat_template_kwargs,
             include_reasoning=include_reasoning,
         )
         if trace and message.get("reasoning"):
             thinking = message["reasoning"]
-            trace(f"· thinking: {thinking[:160]}…" if len(thinking) > 160 else
-                  f"· thinking: {thinking}")
+            trace(
+                f"· thinking: {thinking[:160]}…"
+                if len(thinking) > 160
+                else f"· thinking: {thinking}"
+            )
         history.append(_echo_message(message))
         calls = message.get("tool_calls") or []
         if not calls:
@@ -184,10 +192,12 @@ def run_tool_loop(
                 trace(f"→ {name}({json.dumps(args, ensure_ascii=False)})")
                 preview = result if len(result) <= 160 else result[:157] + "..."
                 trace(f"← {preview}")
-            history.append({
-                "role": "tool",
-                "tool_call_id": call.get("id", name),
-                "content": result,
-            })
+            history.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": call.get("id", name),
+                    "content": result,
+                }
+            )
 
     raise RuntimeError(f"no final answer after {max_turns} tool turns")
