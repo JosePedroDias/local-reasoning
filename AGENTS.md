@@ -59,6 +59,9 @@ Modules, one concern each (keep it that way):
   rate`, question builders `noul()/choice()/score()`, `render()` for CLIs.
 - `npc.py` — character card loading + streaming REPL; card **is** the system
   prompt, first `# heading` is the display name; history windowed per request.
+  `NPC.opening_line()` / `NPC.reply()` are *generators* yielding deltas — the
+  REPL consumes and prints them (the first version computed replies and
+  returned them unprinted: greetings worked, every later turn went silent).
 - `config.py` — endpoints + ids; override with env `MLX_BASE_URL`,
   `DECIDER_BASE_URL`.
 
@@ -148,10 +151,11 @@ uv run lr-decide --json | head                # raw wire shape intact
   with thinking on and reasoning dropped. The choose call even produced
   well-formed "label: description" option lists from a bare natural-language
   question, and risky-command questions extract just the command as `state`.
-- **`lr-npc` (gemma-4) has not been live-tested** — the 5.2 GB model was not
-  loaded during validation. First follow-up should run one turn of
-  `uv run lr-npc characters/mira_the_harborkeeper.md` and check streaming,
-  persona holding, and that no `<|think|>`/`<think>` text leaks into replies.
+- **`lr-npc` (gemma-4): validated live 2026-12-01**, after fixing the REPL bug
+  (replies streamed into a string the caller never printed). Multi-turn
+  streaming works, persona holds — tide numbers and trade-names, the card's
+  storm-deflection rule with strangers, in-character follow-ups — and no
+  `<think>`/reasoning text leaks into replies.
 
 ## Conventions
 

@@ -57,30 +57,34 @@ class NPC:
         """System card first, then the most recent turns."""
         return [self.messages[0]] + self.messages[-self.history_turns:]
 
-    def _complete(self, messages: list[dict]):
-        text = "".join(self.client.chat_stream(
+    def _stream(self, messages: list[dict], sink: list[str]):
+        """Yield deltas while capturing them in `sink` (full reply = ''.join)."""
+        for delta in self.client.chat_stream(
             messages, model=self.model, temperature=self.temperature,
             max_tokens=1024,  # server default (512) is tight when --think is on
             chat_template_kwargs=self.template_kwargs,
-        ))
-        return text.strip()
+        ):
+            sink.append(delta)
+            yield delta
 
-    def opening_line(self) -> str:
-        """Have the character greet first; the prompting exchange is dropped."""
+    def opening_line(self):
+        """Stream the character's first greeting; the prompting exchange is
+        kept out of the transcript, only the greeting enters history."""
+        sink: list[str] = []
         probe = self.messages + [{
             "role": "user",
             "content": "(The player just walked up to you. Greet them in one short "
                        "sentence, in character. Do not use an action description.)",
         }]
-        line = self._complete(probe)
-        self.messages.append({"role": "assistant", "content": line})
-        return line
+        yield from self._stream(probe, sink)
+        self.messages.append({"role": "assistant", "content": "".join(sink).strip()})
 
     def reply(self, user_text: str):
+        """Stream one reply; user turn and full reply both enter history."""
         self.messages.append({"role": "user", "content": user_text})
-        answer = self._complete(self._windowed())
-        self.messages.append({"role": "assistant", "content": answer})
-        return answer
+        sink: list[str] = []
+        yield from self._stream(self._windowed(), sink)
+        self.messages.append({"role": "assistant", "content": "".join(sink).strip()})
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -97,14 +101,25 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
 
     name, card = load_character(args.card)
+    handle = name.split(",")[0].split()[0].lower()  # "Mira, the Harborkeeper" -> "mira"
     npc = NPC(
         ChatClient(base_url=args.base_url), card,
         model=args.model, temperature=args.temperature,
         history_turns=args.history_turns, think=args.think,
     )
 
+    def stream(prefix: str, gen) -> None:
+        print(prefix, end="", flush=True)
+        printed = False
+        for delta in gen:
+            print(delta, end="", flush=True)
+            printed = True
+        if not printed:
+            print("(no reply)", end="")
+        print("\n")
+
     print(f"\033[1m{name}\033[0m — {args.model}  (Ctrl-D to leave)")
-    print(f"{npc.opening_line()}\n")
+    stream("", npc.opening_line())
 
     try:
         while True:
@@ -117,9 +132,7 @@ def main(argv: list[str] | None = None) -> None:
                 continue
             if user.strip().lower() in {"quit", "exit"}:
                 break
-            print(f"{name.lower()}: ", end="", flush=True)
-            npc.reply(user)
-            print()
+            stream(f"{handle}: ", npc.reply(user))
     except KeyboardInterrupt:
         print()
 
